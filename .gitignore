@@ -1,0 +1,6 @@
+target/
+.tools/
+maven.zip
+.env
+.idea/
+*.iml

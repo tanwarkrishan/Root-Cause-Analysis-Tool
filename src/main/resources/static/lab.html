@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Incident Lens | Service lab</title>
+<style>
+*{box-sizing:border-box}
+body{margin:32px auto;padding:0 20px;max-width:1090px;background:#f3f6fa;color:#172c44;font:15px/1.5 system-ui}
+header,nav,.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+a{color:#126958;font-weight:650;text-decoration:none}
+h1{letter-spacing:-1.2px;margin:20px 0 2px;font-size:32px}
+p{margin:4px 0 14px}
+small,output,footer{color:#536880}
+button{cursor:pointer;font:inherit;font-weight:600;color:white;border:none;border-radius:9px;background:#116d5e;padding:12px 18px}
+button:disabled{cursor:progress;opacity:.65}
+main{display:grid;grid-template-columns:310px minmax(0,1fr);gap:18px;margin:20px 0}
+aside{display:grid;gap:8px;align-content:start}
+aside button{display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;background:white;color:inherit;border:1px solid #dce3ed;padding:14px}
+aside button:hover,aside button.active{border-color:#148774;background:#e6f6f2}
+b{font-size:12px;font-variant-numeric:tabular-nums;color:#64748b}
+section{border-radius:14px;background:white;border:1px solid #dce3ed;overflow:hidden}
+article{background:#12344c;color:white;padding:22px}
+article small{color:#86e6d1;letter-spacing:1.5px;font-weight:bold}
+h2{margin:5px 0;font-size:23px}
+.details{padding:18px 22px}
+.row{display:grid;grid-template-columns:1fr 1.6fr auto;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid #edf1f4;font-variant-numeric:tabular-nums}
+.bad{color:#a44420}.ok{color:#116d5e}
+footer{font-size:13px;overflow-wrap:anywhere;margin-top:16px}
+@media(max-width:760px){main{grid-template-columns:1fr}.row{font-size:13px}}
+</style>
+<header><a href="/">Incident Lens</a><nav><a href="/pool.html">Pool experiment ↗</a> · Local lab</nav></header>
+<div class="top"><h1>Checkout failure scenarios</h1><button id="all">Run all scenarios</button></div>
+<p>User Login → Order Service → Inventory Service → Payment Service</p>
+<output aria-live="polite">Select a scenario to run a checkout and verify recovery.</output>
+<main>
+<aside></aside>
+<section aria-live="polite">
+<article><small>LOCAL HTTP TRACE</small><h2>Ready for checkout</h2><p>Each run uses isolated services and an in-memory database.</p></article>
+<div class="details">
+<strong id="result">No requests yet</strong>
+<div id="steps"></div>
+<footer></footer>
+</div>
+</section>
+</main>
+<small>Times include downstream calls. Rows appear in completion order. Connection errors and timeouts show the caller's mapped status. Each scenario runs a separate healthy checkout afterward.</small>
+<script>
+const scenarios={HEALTHY:'Healthy checkout',POOL:'DB pool exhausted',PAYMENT:'Payment declined',
+ INVENTORY_DOWN:'Inventory service down',ORDER_DOWN:'Order service down',LOGIN_FAIL:'Login rejected',LOGIN_TIMEOUT:'Login timeout'};
+const apps={LOGIN:'User Login',ORDER:'Order Service',PAYMENT:'Payment Service',INVENTORY:'Inventory Service'};
+const get=s=>document.querySelector(s);
+const buttons={};
+for(const [id,label] of Object.entries(scenarios)){
+ const button=document.createElement('button');
+ button.append(label,document.createElement('b'));
+ button.lastChild.textContent='Run';
+ button.onclick=()=>run([id]);
+ get('aside').append(button);
+ buttons[id]=button;
+}
+function display(data){
+ const suspect=data.analysis.suspect;
+ get('article small').textContent=suspect?'LIKELY CAUSE · '+apps[suspect.group.application].toUpperCase():'CHECKOUT RESULT';
+ get('h2').textContent=data.steps.find(s=>s.status!==200)?.detail || 'All services passed';
+ get('article p').textContent=suspect?data.analysis.nextCheck:'Login, order, inventory and payment succeeded.';
+ get('#result').textContent='Checkout '+data.checkoutStatus+' · Recovery '+(data.recovered?'passed':'failed');
+ get('#steps').replaceChildren();
+ for(const s of data.steps){
+  const row=document.createElement('div');
+  row.className='row';
+  for(const label of [apps[s.service],s.status+' · '+s.detail,s.millis+' ms']){
+   const cell=document.createElement('span');
+   cell.textContent=label;
+   row.append(cell);
+  }
+  row.children[1].className=s.status===200?'ok':'bad';
+  get('#steps').append(row);
+ }
+ get('footer').textContent='Trace ID · '+data.trace;
+}
+async function run(ids){
+ const controls=document.querySelectorAll('button');
+ controls.forEach(b=>b.disabled=true);
+ let recovered=0;
+ try{
+  for(const id of ids){
+   Object.values(buttons).forEach(b=>b.classList.remove('active'));
+   buttons[id].classList.add('active');
+   get('output').textContent='Running '+scenarios[id]+'…';
+   const response=await fetch('/api/lab/'+id,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+   if(!response.ok)throw Error(response.status===409?'Lab busy. Try again.':'Lab unavailable. Start the server with the lab profile.');
+   const data=await response.json();
+   if(data.recovered)recovered++;
+   buttons[id].lastChild.textContent=data.checkoutStatus;
+   display(data);
+  }
+  get('output').textContent=recovered+' of '+ids.length+' recovery checks passed. Select any scenario to run it again.';
+ }catch(e){get('output').textContent=e.message}
+ finally{controls.forEach(b=>b.disabled=false)}
+}
+get('#all').onclick=()=>run(Object.keys(scenarios));
+</script>
+</html>

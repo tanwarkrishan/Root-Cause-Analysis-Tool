@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Incident Lens | Pool exhaustion</title>
+<style>
+body{margin:5vh auto;max-width:900px;padding:18px;background:#f3f6fa;color:#172c44;font:16px/1.55 system-ui}
+a{color:#14685e;font-weight:700}h1{letter-spacing:-1px;margin-bottom:0}
+section,article{padding:24px;margin:20px 0;border-radius:15px;background:white;overflow:auto}
+article{background:#13354b;color:white}strong{color:#89e5d1}
+table{width:100%;min-width:580px;text-align:left;border-collapse:collapse}
+td,th{padding:13px 6px;border-bottom:1px solid #e3eaf0}
+th,footer{font-size:14px;color:#51677a}
+td:last-child{width:35%}i{display:block;height:7px;border-radius:5px;background:#17846f;min-width:2px}
+small{color:#51677a}
+</style>
+<a href="/">Incident Lens</a> / Local experiment
+<h1>Database connection exhaustion</h1>
+<small id="time">Loading the latest test report…</small>
+<main hidden>
+<article><strong>Cause confirmed in this test</strong><br>
+Two borrowers held both connections. Six workers queued before they could run SQL.
+Returning one connection let all six finish. Holding both past the deadline caused all six to time out.</article>
+<section>
+<table><thead><tr><th>Phase</th><th>In use</th><th>Waiting</th><th>Timeouts</th><th>Mean worker time</th></tr></thead><tbody></tbody></table>
+<p>H2 in memory · HikariCP · 2 connections · 2,000 ms acquisition timeout</p>
+<footer>Each phase runs six workers. Pool counts were sampled during contention or after healthy batches. Worker time includes connection acquisition and SELECT 1 on success. Times are recorded in whole milliseconds.</footer>
+</section>
+</main>
+<script>
+fetch('/pool.json',{cache:'no-store'}).then(r=>r.json()).then(data=>{
+ document.querySelector('#time').textContent='Last local test · '+new Date(data.completed).toLocaleString();
+ for(const p of data.phases){
+   const row=document.querySelector('tbody').insertRow();
+   const failed=p.requests.filter(r=>r.timeout).length;
+   const avg=p.requests.reduce((n,r)=>n+r.millis,0)/p.requests.length;
+   for(const v of [p.name,p.active+' / 2',p.waiting,failed+' / 6',avg<1?'<1 ms':avg.toFixed(1)+' ms'])
+     row.insertCell().textContent=v;
+   const bar=document.createElement('i');
+   bar.style.width=Math.min(100,avg/20)+'%';
+   if(failed) bar.style.background='#cd5036';
+   row.lastChild.append(bar);
+ }
+ document.querySelector('main').hidden=false;
+}).catch(()=>document.querySelector('#time').textContent='No local report available. Follow the pool test steps in README.md.');
+</script>
+</html>

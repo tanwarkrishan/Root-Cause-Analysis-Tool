@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Incident Lens</title>
+<style>
+*{box-sizing:border-box}
+body{margin:5vh auto;padding:20px;max-width:960px;background:#f3f6fa;color:#172c44;font:16px/1.5 system-ui}
+header,form{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header{justify-content:space-between}
+h1{font-size:28px;letter-spacing:-1px}
+small,label,th{font-size:13px;font-weight:600}
+form,section{background:white;border:1px solid #dae2ec;border-radius:14px;padding:24px;margin:16px 0;overflow:auto}
+form{align-items:end}
+label{flex:1;min-width:155px}
+input,select,button{display:block;width:100%;margin-top:6px;border:1px solid #ccd6df;border-radius:7px;font:inherit;padding:11px;background:white;color:inherit;height:45px}
+button{width:auto;background:#14685e;color:white;border:none;padding-inline:25px;cursor:pointer}
+button:disabled{opacity:.55}
+article{background:#13354b;color:white;border-radius:14px;padding:26px;overflow-wrap:anywhere}
+small{color:#89e5d1;text-transform:uppercase;letter-spacing:1.4px}
+h2,p{margin:8px 0}
+table{width:100%;text-align:left;border-collapse:collapse}
+td,th{padding:12px 8px;border-bottom:1px solid #edf1f4}
+th,output{color:#51677a}
+td:nth-child(3){background:linear-gradient(to right,#d6f4ea var(--bar),transparent 0) left bottom/100% 4px no-repeat}
+</style>
+<header><h1>Incident Lens</h1><output id="statusLine"></output></header>
+<nav hidden><a href="/lab.html">Run microservice scenarios</a> · <a href="/pool.html">View pool experiment</a></nav>
+<form id="filters">
+<label>Search window<select name="minutes"><option value="15">Last 15 minutes</option><option selected value="30">Last 30 minutes</option><option value="60">Last hour</option><option value="1440">Last 24 hours</option></select></label>
+<label>Trace ID<input name="trace" pattern="[a-zA-Z0-9_\-]{1,100}" placeholder="All traces"></label>
+<button>Analyze logs</button>
+</form>
+<main hidden>
+<article><small>Likely cause · verify in Splunk</small><h2></h2><p></p></article>
+<section><h3>Application evidence</h3>
+<table><thead><tr><th>Application</th><th>Signal</th><th>Events</th><th>Sample time</th></tr></thead><tbody></tbody></table>
+</section>
+</main>
+<script>
+const get = s => document.querySelector(s);
+const signal = group => group.signal.toLowerCase().replaceAll('_',' ');
+async function analyze(event) {
+  event?.preventDefault();
+  get('button').disabled = true;
+  get('main').hidden = true;
+  get('output').textContent = 'Searching…';
+  try {
+    const response = await fetch('/api/analysis?' + new URLSearchParams(new FormData(get('form'))));
+    const data = await response.json();
+    if (!response.ok) throw Error(data.error || 'Search failed');
+    get('output').textContent = [data.demo ? 'Demo data' : 'Splunk', data.mode,
+      data.eventCount + ' events' + (data.limitReached ? ' (limit reached)' : '')].join(' · ');
+    const group = data.suspect?.group;
+    get('h2').textContent = group ? group.application + ' · ' + signal(group) : 'Inconclusive';
+    get('p').textContent = data.nextCheck;
+    get('tbody').replaceChildren();
+    for (const item of data.evidence) {
+      const row = get('tbody').insertRow();
+      for (const value of [item.group.application,signal(item.group),item.count,item.sampleTime])
+        row.insertCell().textContent = value;
+      row.style.setProperty('--bar', 100 * item.count / data.eventCount + '%');
+    }
+    get('main').hidden = false;
+  } catch (error) { get('output').textContent = error.message; }
+  finally { get('button').disabled = false; }
+}
+get('form').onsubmit = analyze;
+fetch('/api/lab').then(r=>{if(r.ok)get('nav').hidden=false});
+analyze();
+</script>
+</html>
